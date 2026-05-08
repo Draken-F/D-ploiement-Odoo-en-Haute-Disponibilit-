@@ -1,0 +1,81 @@
+version: '3.8'
+
+services:
+  # LE MASTER (Écriture et Lecture)
+  db-master:
+    image: bitnami/postgresql:15
+    environment:
+      - POSTGRESQL_USERNAME=odoo
+      - POSTGRESQL_PASSWORD=odoo
+      - POSTGRESQL_DATABASE=postgres
+      - POSTGRESQL_REPLICATION_MODE=master
+      - POSTGRESQL_REPLICATION_USER=repl_user
+      - POSTGRESQL_REPLICATION_PASSWORD=repl_password
+    volumes:
+      - db_master_data:/bitnami/postgresql
+    networks:
+      - odoo_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - "node.role == worker"
+
+  # LE SLAVE (Réplication de secours - Lecture seule)
+  db-slave:
+    image: bitnami/postgresql:15
+    depends_on:
+      - db-master
+    environment:
+      - POSTGRESQL_PASSWORD=odoo
+      - POSTGRESQL_MASTER_HOST=db-master
+      - POSTGRESQL_REPLICATION_MODE=slave
+      - POSTGRESQL_REPLICATION_USER=repl_user
+      - POSTGRESQL_REPLICATION_PASSWORD=repl_password
+      - POSTGRESQL_MASTER_USER=odoo
+      - POSTGRESQL_MASTER_PASSWORD=odoo
+    volumes:
+      - db_slave_data:/bitnami/postgresql
+    networks:
+      - odoo_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - "node.role == worker"
+
+  # COUCHE APPLICATIVE (4 Réplicas scalés via NFS)
+  odoo:
+    image: odoo:16
+    depends_on:
+      - db-master
+    ports:
+      - "8069:8069"
+    environment:
+      - HOST=db-master
+      - USER=odoo
+      - PASSWORD=odoo
+    volumes:
+      - odoo_shared_data:/var/lib/odoo
+    networks:
+      - odoo_network
+    deploy:
+      replicas: 4
+      placement:
+        constraints:
+          - "node.role == worker"
+
+networks:
+  odoo_network:
+    driver: overlay
+
+volumes:
+  db_master_data:
+  db_slave_data:
+  # Stockage partagé uniquement pour Odoo (sessions et filestore)
+  odoo_shared_data:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=192.168.1.110,rw,nfsvers=4,nolock,soft
+      device: ":/mnt/odoo_shared/odoo"

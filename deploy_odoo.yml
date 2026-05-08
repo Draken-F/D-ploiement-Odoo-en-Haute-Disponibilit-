@@ -1,0 +1,7 @@
+
+---
+- name: Orchestration du déploiement Odoo
+  hosts: manager
+  tasks:
+    - name: Déploiement de la stack sur Swarm
+      shell: docker stack deploy -c /home/coralie/odoo_project/docker-compose.yml odoo_stack
